@@ -809,36 +809,38 @@ class MobileScanner(
         onSuccess: AnalyzerSuccessCallback,
         onError: AnalyzerErrorCallback
     ) {
-        val inputImage: Bitmap
+        CoroutineScope(Dispatchers.IO).launch {
+            val inputImage: Bitmap
 
-        try {
-            inputImage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val source = ImageDecoder.createSource(activity.contentResolver, image)
-                ImageDecoder.decodeBitmap(source)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaStore.Images.Media.getBitmap(activity.contentResolver, image)
+            try {
+                inputImage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val source = ImageDecoder.createSource(activity.contentResolver, image)
+                    ImageDecoder.decodeBitmap(source)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Images.Media.getBitmap(activity.contentResolver, image)
+                }
+            } catch (_: IOException) {
+                onError(MobileScannerErrorCodes.ANALYZE_IMAGE_NO_VALID_IMAGE_ERROR_MESSAGE)
+
+                return@launch
             }
-        } catch (_: IOException) {
-            onError(MobileScannerErrorCodes.ANALYZE_IMAGE_NO_VALID_IMAGE_ERROR_MESSAGE)
 
-            return
-        }
+            // Use a short lived scanner instance, which is closed when the analysis is done.
+            val barcodeScanner: BarcodeReader = barcodeScannerFactory(scannerOptions)
 
-        // Use a short lived scanner instance, which is closed when the analysis is done.
-        val barcodeScanner: BarcodeReader = barcodeScannerFactory(scannerOptions)
-
-        val barcodes = barcodeScanner.read(inputImage)
-        val barcodeMap = barcodes.mapNotNull { barcode ->
-            val error = barcode.error
-            if (error != null) {
-                onError(error.message)
-                null
-            } else {
-                barcode.data
+            val barcodes = barcodeScanner.read(inputImage)
+            val barcodeMap = barcodes.mapNotNull { barcode ->
+                val error = barcode.error
+                if (error != null) {
+                    onError(error.message)
+                    null
+                } else {
+                    barcode.data
+                }
             }
+            onSuccess(barcodeMap)
         }
-        onSuccess(barcodeMap)
     }
 
     /**
